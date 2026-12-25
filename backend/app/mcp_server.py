@@ -19,7 +19,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import get_settings
-from app.db import session_scope
+from app.db import readonly_session, session_scope
 from app.models import User
 from app.security import AuthenticatedPrincipal, authenticate_bearer_token, extract_bearer_from_header
 from app.services import commerce
@@ -101,7 +101,7 @@ def search_restaurants(
     """
     try:
         principal = _require_principal()
-        with session_scope() as db:
+        with readonly_session() as db:
             user = _load_user(db, principal)
             return commerce.search_restaurants(
                 db=db,
@@ -137,7 +137,7 @@ def get_menu(
     """
     try:
         principal = _require_principal()
-        with session_scope() as db:
+        with readonly_session() as db:
             user = _load_user(db, principal)
             return commerce.get_menu(
                 db=db,
@@ -185,7 +185,7 @@ def view_cart() -> dict[str, Any]:
     """View the authenticated user's current cart with estimated GST, delivery, packaging, and ETA."""
     try:
         principal = _require_principal()
-        with session_scope() as db:
+        with readonly_session() as db:
             user = _load_user(db, principal)
             return commerce.view_cart(db=db, user=user)
     except commerce.CommerceError as exc:
@@ -305,7 +305,7 @@ def get_user_profile() -> dict[str, Any]:
     """Return the authenticated user's diet, allergens, budget, city, and past-order preference memory."""
     try:
         principal = _require_principal()
-        with session_scope() as db:
+        with readonly_session() as db:
             user = _load_user(db, principal)
             prefs = get_user_preferences_summary(db, user.id)
             return {
@@ -327,7 +327,7 @@ def get_order_history(limit: int = 10) -> dict[str, Any]:
     """Return the authenticated user's past orders (used for 'order my usual' memory)."""
     try:
         principal = _require_principal()
-        with session_scope() as db:
+        with readonly_session() as db:
             user = _load_user(db, principal)
             orders = commerce.list_orders(db, user, limit=max(1, min(int(limit), 30)))
             return {"ok": True, "orders": orders}
@@ -405,7 +405,7 @@ class MCPBearerAuthMiddleware:
             await resp(scope, receive, send)
             return
 
-        with session_scope() as db:
+        with readonly_session() as db:
             principal = authenticate_bearer_token(db, raw_token)
 
         if not principal:

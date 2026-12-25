@@ -23,9 +23,21 @@ def recompute_user_preferences(db: Session, user_id: str) -> UserPreference:
     )
     rest_counts: Counter[tuple[str, str]] = Counter()
     dish_counts: Counter[tuple[str, str, str, str]] = Counter()
+    dish_ids: set[str] = set()
+    for o in orders:
+        for item in o.items_json or []:
+            did = str(item.get("dish_id", ""))
+            if did:
+                dish_ids.add(did)
+
+    # Single batched lookup instead of N+1 db.get(Dish, ...) over remote Neon
+    spice_by_dish: dict[str, int] = {}
+    if dish_ids:
+        for did, slvl in db.execute(select(Dish.id, Dish.spice_level).where(Dish.id.in_(dish_ids))).all():
+            spice_by_dish[str(did)] = int(slvl)
+
     spice_sum = 0
     spice_n = 0
-
     for o in orders:
         if o.restaurant_id:
             rest_counts[(o.restaurant_id, o.restaurant_name)] += 1
@@ -35,9 +47,8 @@ def recompute_user_preferences(db: Session, user_id: str) -> UserPreference:
             qty = int(item.get("quantity", 1))
             if did and dname:
                 dish_counts[(did, dname, o.restaurant_id or "", o.restaurant_name)] += qty
-                dish_obj = db.get(Dish, did)
-                if dish_obj:
-                    spice_sum += int(dish_obj.spice_level) * qty
+                if did in spice_by_dish:
+                    spice_sum += spice_by_dish[did] * qty
                     spice_n += qty
 
     fav_rests = [

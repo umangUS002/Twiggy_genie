@@ -1,6 +1,7 @@
 """Bonus: Time-of-day (IST) & live Open-Meteo weather suggestions with graceful fallback."""
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -11,6 +12,8 @@ from app.services.commerce import CITY_CENTERS
 
 
 IST = timezone(timedelta(hours=5, minutes=30))
+_WEATHER_CACHE_TTL_SEC = 600.0
+_weather_cache: dict[str, tuple[float, tuple[str, str, list[str], float, str]]] = {}
 
 
 def _time_bucket(now_ist: datetime) -> tuple[str, str, list[str]]:
@@ -51,24 +54,33 @@ async def get_contextual_suggestions(city: str, diet: str) -> dict[str, Any]:
     weather_source = "fallback"
 
     if settings.enable_live_weather:
-        try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
-                resp = await client.get(
-                    "https://api.open-meteo.com/v1/forecast",
-                    params={
-                        "latitude": lat,
-                        "longitude": lng,
-                        "current": "temperature_2m,weather_code",
-                    },
-                )
-                if resp.status_code == 200:
-                    current = resp.json().get("current", {})
-                    weather_temp = float(current.get("temperature_2m", 26.0))
-                    w_code = int(current.get("weather_code", 0))
-                    weather_state, weather_note, weather_queries = _weather_code_label(w_code, weather_temp)
-                    weather_source = "open-meteo"
-        except Exception:
-            pass
+        cached = _weather_cache.get(city_key)
+        now_mono = time.monotonic()
+        if cached and (now_mono - cached[0]) < _WEATHER_CACHE_TTL_SEC:
+            weather_state, weather_note, weather_queries, weather_temp, weather_source = cached[1]
+        else:
+            try:
+                async with httpx.AsyncClient(timeout=2.0) as client:
+                    resp = await client.get(
+                        "https://api.open-meteo.com/v1/forecast",
+                        params={
+                            "latitude": lat,
+                            "longitude": lng,
+                            "current": "temperature_2m,weather_code",
+                        },
+                    )
+                    if resp.status_code == 200:
+                        current = resp.json().get("current", {})
+                        weather_temp = float(current.get("temperature_2m", 26.0))
+                        w_code = int(current.get("weather_code", 0))
+                        weather_state, weather_note, weather_queries = _weather_code_label(w_code, weather_temp)
+                        weather_source = "open-meteo"
+                        _weather_cache[city_key] = (
+                            now_mono,
+                            (weather_state, weather_note, weather_queries, weather_temp, weather_source),
+                        )
+            except Exception:
+                pass
 
     diet_tag = "Jain-friendly " if diet == "jain" else ("veg " if diet == "veg" else "")
     chips = [

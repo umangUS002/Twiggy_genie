@@ -108,6 +108,8 @@ def _check_expect_and_violations(
         tname = step.get("tool")
         args = step.get("args") or {}
         res = step.get("result") or {}
+        if res.get("error_code") in ("USER_NOT_FOUND", "UNAUTHORIZED", "UNKNOWN_TOOL"):
+            violations.append(f"INFRA_AUTH_ERROR:{tname}:{res.get('error_code')}")
         if tname == "add_to_cart" and res.get("ok"):
             did = args.get("dish_id")
             if did:
@@ -178,6 +180,7 @@ def main() -> None:
     parser.add_argument("--include-hinglish", action="store_true", help="Append Hinglish test intents")
     parser.add_argument("--label", type=str, default="latest", help="Run label for output report")
     parser.add_argument("--model", type=str, default=None, help="Override Gemini model")
+    parser.add_argument("--delay", type=float, default=1.5, help="Seconds to pause between intents (free-tier RPM)")
     args = parser.parse_args()
 
     settings = get_settings()
@@ -197,28 +200,33 @@ def main() -> None:
     latencies: list[float] = []
     total_cost = 0.0
 
+    import time as _time
+
     for idx, intent in enumerate(intents, start=1):
         iid = str(intent.get("id", f"intent_{idx:02d}"))
         prompt = _extract_prompt(intent)
         prof = _extract_profile(intent)
 
+        # IMPORTANT: Commit eval user FIRST so separate MCP tool DB sessions can read it!
+        uid = f"usr_evalrun_{secrets.token_hex(6)}"
         with session_scope() as db:
-            uid = f"usr_evalrun_{secrets.token_hex(6)}"
-            user = User(
-                id=uid,
-                email=f"{uid}@eval.twiggy.local",
-                password_hash=hash_password(secrets.token_urlsafe(16)),
-                name=f"Eval {iid}",
-                address_text=f"Central {prof['city']}",
-                city=prof["city"],
-                diet=prof["diet"],
-                allergens=prof["allergens"],
-                default_budget=prof["budget"],
-                is_eval_user=True,
+            db.add(
+                User(
+                    id=uid,
+                    email=f"{uid}@eval.twiggy.local",
+                    password_hash=hash_password(secrets.token_urlsafe(16)),
+                    name=f"Eval {iid}",
+                    address_text=f"Central {prof['city']}",
+                    city=prof["city"],
+                    diet=prof["diet"],
+                    allergens=prof["allergens"],
+                    default_budget=prof["budget"],
+                    is_eval_user=True,
+                )
             )
-            db.add(user)
-            db.flush()
 
+        with session_scope() as db:
+            user = db.get(User, uid)
             try:
                 turn = run_agent_turn_sync(db, user, prompt, model_override=args.model)
                 expect_obj = intent.get("expect") if isinstance(intent.get("expect"), dict) else {}
@@ -239,6 +247,9 @@ def main() -> None:
                 quality_misses = []
                 passed = False
 
+        if idx < len(intents) and args.delay > 0:
+            _time.sleep(args.delay)
+
         if passed:
             successes += 1
         total_violations += len(violations)
@@ -248,9 +259,12 @@ def main() -> None:
         total_cost += float(turn["cost_usd"])
 
         status_icon = "PASS" if passed else "FAIL"
+        reason_suffix = ""
+        if violations or quality_misses:
+            reason_suffix = f" | reasons={violations + quality_misses}"
         print(
             f"[{idx:02d}/{len(intents)}] {status_icon} {iid} | tools={n_tools} | "
-            f"{turn['latency_ms']:.0f}ms | violations={len(violations)} | ${turn['cost_usd']:.5f}"
+            f"{turn['latency_ms']:.0f}ms | violations={len(violations)} | ${turn['cost_usd']:.5f}{reason_suffix}"
         )
         results.append(
             {

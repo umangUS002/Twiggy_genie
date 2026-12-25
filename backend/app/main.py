@@ -623,8 +623,8 @@ def api_guardrail_lab(payload: GuardrailTestRequest, db: Session = Depends(get_d
                 "allergens": list(dish.allergens or []),
                 "inferred_allergens": list(dish.inferred_allergens or []),
             }
-    all_rests = list(db.scalars(select(Restaurant).limit(200)).all())
-    injected_samples = [r for r in all_rests if r.injection_flags][:10]
+    snaps, _ = commerce._get_catalog_snapshot(db)
+    injected_samples = [r for r in snaps if r.injection_flags][:10]
     return {
         "ok": True,
         "sanitization": {
@@ -727,7 +727,8 @@ def serve_spa(full_path: str):
     if _dist_dir.exists():
         candidate = (_dist_dir / full_path).resolve()
         if full_path and candidate.is_file() and _dist_dir.resolve() in candidate.parents:
-            return FileResponse(candidate)
+            media = "image/svg+xml" if candidate.suffix.lower() == ".svg" else None
+            return FileResponse(candidate, media_type=media)
         index_html = _dist_dir / "index.html"
         if index_html.is_file():
             return FileResponse(index_html)

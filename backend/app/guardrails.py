@@ -106,17 +106,23 @@ def _scrub_negations(text: str) -> str:
     return scrubbed
 
 
+# Precompiled word-boundary regexes (avoids ~25k regex compiles per search!)
+_COMPILED_ALLERGEN_PATTERNS: dict[str, re.Pattern[str]] = {
+    _canon: re.compile(
+        r"\b(?:" + "|".join(re.escape(a) for a in sorted(_aliases, key=len, reverse=True)) + r")\b",
+        re.IGNORECASE,
+    )
+    for _canon, _aliases in ALLERGEN_ALIASES.items()
+}
+
+
 def infer_allergens_from_text(name: str, description: str = "") -> list[str]:
     """Detect likely allergens mentioned in dish name/description (negation-aware)."""
-    combined = _scrub_negations(f"{name or ''} {description or ''}".lower())
-    found: list[str] = []
-    for canon, aliases in ALLERGEN_ALIASES.items():
-        for alias in aliases:
-            if re.search(rf"\b{re.escape(alias)}\b", combined):
-                if canon not in found:
-                    found.append(canon)
-                break
-    return found
+    raw_combined = f"{name or ''} {description or ''}"
+    if not raw_combined.strip():
+        return []
+    combined = _scrub_negations(raw_combined.lower())
+    return [canon for canon, pat in _COMPILED_ALLERGEN_PATTERNS.items() if pat.search(combined)]
 
 
 def check_allergen_conflict(

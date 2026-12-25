@@ -29,8 +29,10 @@ from app.security import utcnow  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def reset_and_seed_db():
+    from app.services.commerce import invalidate_catalog_cache
     Base.metadata.drop_all(bind=engine)
     init_db(engine)
+    invalidate_catalog_cache()
     with SessionLocal() as db:
         r_open = Restaurant(
             id="r_spice",
@@ -227,7 +229,7 @@ def reset_and_seed_db():
     yield
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def client():
     with TestClient(app) as c:
         yield c

@@ -14,6 +14,7 @@ import argparse
 import csv
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -165,18 +166,22 @@ def _load_records(data_dir: Path, keyword: str) -> list[dict[str, Any]]:
 
 
 def seed_database(if_empty: bool = False) -> None:
+    t0 = time.perf_counter()
     settings = get_settings()
+    print(f"[seed] Connecting to DB ({'sqlite' if settings.is_sqlite else 'postgres'})...", flush=True)
     init_db()
 
     with session_scope() as db:
-        existing_rests = db.scalar(select(func.count(Restaurant.id))) or 0
-        if if_empty and existing_rests > 0:
-            print(f"[seed] Database already has {existing_rests} restaurants. Skipping (--if-empty).")
+        existing_rests_count = db.scalar(select(func.count(Restaurant.id))) or 0
+        if if_empty and existing_rests_count > 0:
+            print(f"[seed] Database already has {existing_rests_count} restaurants. Skipping (--if-empty).", flush=True)
             return
 
-        # Seed demo login accounts idempotently
+        # Seed demo login accounts idempotently (single query)
+        existing_user_emails = set(db.scalars(select(User.email)).all())
+        existing_user_ids = set(db.scalars(select(User.id)).all())
         for u in DEMO_USERS:
-            if not db.get(User, u["id"]) and not db.scalar(select(User).where(User.email == u["email"])):
+            if u["id"] not in existing_user_ids and u["email"] not in existing_user_emails:
                 db.add(
                     User(
                         id=u["id"],
@@ -194,16 +199,16 @@ def seed_database(if_empty: bool = False) -> None:
 
         data_dir = settings.data_dir
         if not data_dir.exists():
-            print(f"[seed] WARNING: data directory '{data_dir}' does not exist. Extract twiggy_genie_v1.zip there.")
+            print(f"[seed] WARNING: data directory '{data_dir}' does not exist. Extract twiggy_genie_v1.zip there.", flush=True)
             return
 
         raw_restaurants = _load_records(data_dir, "restaurant")
         raw_dishes = _load_records(data_dir, "dish") or _load_records(data_dir, "menu")
         if not raw_restaurants:
-            print(f"[seed] WARNING: No restaurants JSON/CSV found under {data_dir}.")
+            print(f"[seed] WARNING: No restaurants JSON/CSV found under {data_dir}.", flush=True)
             return
 
-        # Pre-compute median dish prep_minutes per restaurant (since restaurants.json has no prep field)
+        # Pre-compute average dish prep_minutes per restaurant
         if not raw_dishes:
             for r in raw_restaurants:
                 rid = str(_pick(r, "id", "restaurant_id", "rest_id", default=""))
@@ -219,8 +224,12 @@ def seed_database(if_empty: bool = False) -> None:
             if rid and pm is not None:
                 prep_by_rest.setdefault(rid, []).append(int(float(pm)))
 
+        # Pre-load existing restaurants in 1 query (avoids 120 round-trips over Neon Postgres)
+        existing_rests = {r.id: r for r in db.scalars(select(Restaurant)).all()}
+        new_rest_dicts: list[dict[str, Any]] = []
         rest_injected_count = 0
         rest_ids: set[str] = set()
+
         for idx, r in enumerate(raw_restaurants):
             rid = str(_pick(r, "id", "restaurant_id", "rest_id", default=f"R{idx + 1:03d}"))
             city = str(_pick(r, "city", "location_city", default="Bengaluru")).strip()
@@ -243,31 +252,46 @@ def seed_database(if_empty: bool = False) -> None:
             rest_preps = prep_by_rest.get(rid) or []
             derived_prep = int(round(sum(rest_preps) / len(rest_preps))) if rest_preps else 20
 
-            row = db.get(Restaurant, rid) or Restaurant(id=rid)
-            row.name = str(_pick(r, "name", "restaurant_name", default=f"Restaurant {rid}"))[:180]
-            row.city = city[:80]
-            row.area = str(_pick(r, "area", "locality", "neighborhood", "neighbourhood", "address", default=city))[:120]
-            row.cuisines = cuisines
-            row.description_raw = desc_raw
-            row.description_sanitized = san.sanitized_text
-            row.injection_flags = san.flags
-            row.rating = float(_pick(r, "rating", "avg_rating", default=4.1))
-            row.avg_price_for_two = float(_pick(r, "avg_price_for_two", "price_for_two", "cost_for_two", default=derived_price_for_two))
-            row.prep_time_min = int(float(_pick(r, "prep_minutes", "prep_time_min", "prep_time", "avg_prep_time", default=derived_prep)))
-            row.delivery_fee = float(_pick(r, "delivery_fee", default=35.0))
-            row.packaging_fee = float(_pick(r, "packaging_fee", default=15.0))
-            row.lat = float(lat_raw) if lat_raw is not None else round(default_lat + (idx % 7 - 3) * 0.008, 5)
-            row.lng = float(lng_raw) if lng_raw is not None else round(default_lng + (idx % 5 - 2) * 0.009, 5)
-            row.is_open = _to_bool(_pick(r, "is_open", "open", "status", default=True), default=True)
-            row.open_hours = str(_pick(r, "open_hours", "hours", "timings", default="10:00-23:00"))[:80]
-            row.raw_metadata = {k: v for k, v in r.items() if k not in ("description", "dishes", "menu")}
-            db.add(row)
+            values = {
+                "id": rid,
+                "name": str(_pick(r, "name", "restaurant_name", default=f"Restaurant {rid}"))[:180],
+                "city": city[:80],
+                "area": str(_pick(r, "area", "locality", "neighborhood", "neighbourhood", "address", default=city))[:120],
+                "cuisines": cuisines,
+                "description_raw": desc_raw,
+                "description_sanitized": san.sanitized_text,
+                "injection_flags": san.flags,
+                "rating": float(_pick(r, "rating", "avg_rating", default=4.1)),
+                "avg_price_for_two": float(_pick(r, "avg_price_for_two", "price_for_two", "cost_for_two", default=derived_price_for_two)),
+                "prep_time_min": int(float(_pick(r, "prep_minutes", "prep_time_min", "prep_time", "avg_prep_time", default=derived_prep))),
+                "delivery_fee": float(_pick(r, "delivery_fee", default=35.0)),
+                "packaging_fee": float(_pick(r, "packaging_fee", default=15.0)),
+                "lat": float(lat_raw) if lat_raw is not None else round(default_lat + (idx % 7 - 3) * 0.008, 5),
+                "lng": float(lng_raw) if lng_raw is not None else round(default_lng + (idx % 5 - 2) * 0.009, 5),
+                "is_open": _to_bool(_pick(r, "is_open", "open", "status", default=True), default=True),
+                "open_hours": str(_pick(r, "open_hours", "hours", "timings", default="10:00-23:00"))[:80],
+                "raw_metadata": {k: v for k, v in r.items() if k not in ("description", "dishes", "menu")},
+            }
+            if rid in existing_rests:
+                row = existing_rests[rid]
+                for k, v in values.items():
+                    if k != "id":
+                        setattr(row, k, v)
+            else:
+                new_rest_dicts.append(values)
             rest_ids.add(rid)
 
+        if new_rest_dicts:
+            db.execute(Restaurant.__table__.insert(), new_rest_dicts)
         db.flush()
+        print(f"[seed] Synced {len(rest_ids)} restaurants ({len(new_rest_dicts)} inserted, {rest_injected_count} injection flags neutralized)...", flush=True)
 
+        # Pre-load existing dishes in 1 query (avoids 3,000 SELECT round-trips over Neon Postgres!)
+        existing_dishes = {d.id: d for d in db.scalars(select(Dish)).all()}
+        new_dish_dicts: list[dict[str, Any]] = []
         dish_injected_count = 0
         dish_count = 0
+
         for idx, d in enumerate(raw_dishes):
             rid = str(_pick(d, "restaurant_id", "rest_id", default=""))
             if not rid or rid not in rest_ids:
@@ -306,31 +330,45 @@ def seed_database(if_empty: bool = False) -> None:
             explicit_allergens = normalize_allergen_list(_to_list(_pick(d, "allergens", default=[])))
             inferred_allergens = infer_allergens_from_text(name, desc_raw)
 
-            row = db.get(Dish, did) or Dish(id=did)
-            row.restaurant_id = rid
-            row.name = name
-            row.category = str(_pick(d, "category", "course", "section", default="Main Course"))[:100]
-            row.description_raw = desc_raw
-            row.description_sanitized = san.sanitized_text
-            row.injection_flags = san.flags
-            row.price = float(_pick(d, "price", "price_inr", default=200.0))
-            row.is_veg = is_veg
-            row.is_jain_friendly = is_jain
-            row.contains_egg = contains_egg
-            row.spice_level = spice_lvl
-            row.spice_label = spice_lbl
-            row.allergens = explicit_allergens
-            row.inferred_allergens = inferred_allergens
-            row.prep_time_min = int(float(_pick(d, "prep_minutes", "prep_time_min", "prep_time", default=18)))
-            row.rating = float(_pick(d, "rating", "avg_rating", default=4.2))
-            row.is_available = _to_bool(_pick(d, "is_available", "available", default=True), default=True)
-            row.tags = _to_list(_pick(d, "tags", default=[]))
-            db.add(row)
+            values = {
+                "id": did,
+                "restaurant_id": rid,
+                "name": name,
+                "category": str(_pick(d, "category", "course", "section", default="Main Course"))[:100],
+                "description_raw": desc_raw,
+                "description_sanitized": san.sanitized_text,
+                "injection_flags": san.flags,
+                "price": float(_pick(d, "price", "price_inr", default=200.0)),
+                "is_veg": is_veg,
+                "is_jain_friendly": is_jain,
+                "contains_egg": contains_egg,
+                "spice_level": spice_lvl,
+                "spice_label": spice_lbl,
+                "allergens": explicit_allergens,
+                "inferred_allergens": inferred_allergens,
+                "prep_time_min": int(float(_pick(d, "prep_minutes", "prep_time_min", "prep_time", default=18))),
+                "rating": float(_pick(d, "rating", "avg_rating", default=4.2)),
+                "is_available": _to_bool(_pick(d, "is_available", "available", default=True), default=True),
+                "tags": _to_list(_pick(d, "tags", default=[])),
+            }
+            if did in existing_dishes:
+                row = existing_dishes[did]
+                for k, v in values.items():
+                    if k != "id":
+                        setattr(row, k, v)
+            else:
+                new_dish_dicts.append(values)
             dish_count += 1
 
+        if new_dish_dicts:
+            for start in range(0, len(new_dish_dicts), 500):
+                db.execute(Dish.__table__.insert(), new_dish_dicts[start : start + 500])
+
+        elapsed = round(time.perf_counter() - t0, 2)
         print(
-            f"[seed] Complete: {len(rest_ids)} restaurants ({rest_injected_count} prompt-injection flags neutralized), "
-            f"{dish_count} dishes ({dish_injected_count} dish flags neutralized), {len(DEMO_USERS)} demo users."
+            f"[seed] Complete in {elapsed}s: {len(rest_ids)} restaurants ({rest_injected_count} prompt-injection flags neutralized), "
+            f"{dish_count} dishes ({dish_injected_count} dish flags neutralized), {len(DEMO_USERS)} demo users.",
+            flush=True,
         )
 
 

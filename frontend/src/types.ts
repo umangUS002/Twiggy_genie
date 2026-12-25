@@ -170,6 +170,8 @@ export interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
   tool_trace: ToolTraceEntry[]
+  order?: Order
+  preview?: OrderPreview
   created_at?: string | null
 }
 

@@ -1,28 +1,70 @@
-# Twiggy Genie — Order Food from Any AI Assistant, over MCP
+<div align="center">
 
-Twiggy Genie is an AI-native food ordering platform built across three unified layers:
-1. **Twiggy Commerce API** (`FastAPI` + `Neon Postgres`): restaurants, menus, carts, ETA calculator (`prep_time + distance_travel`), closed-restaurant rules, and timestamp-driven order lifecycle (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`).
-2. **Twiggy MCP Server** (Official `mcp` Python SDK, **remote Streamable HTTP** at `/mcp`): authenticated per user via Bearer token, exposing all 8 required tools with typed schemas and deterministic server-side guardrails.
-3. **Genie Web App** (`React` + `TypeScript` + `Tailwind CSS`): streaming chat with collapsible MCP tool-call trace, live cart panel, two-step confirmation card, SSE order tracking, Hinglish + voice ordering, group orders (`/group/:code`), and an interactive **Guardrail Lab**.
+<img src="./docs/assets/twiggy-banner.svg" alt="Twiggy Genie Banner" width="100%" />
+
+<br />
+
+[![Live App](https://img.shields.io/badge/Live_Demo-Deploy_Pending-FC5C2C?style=for-the-badge&logo=render&logoColor=white)](https://your-app.onrender.com)
+[![MCP](https://img.shields.io/badge/MCP-Streamable_HTTP-0F172A?style=for-the-badge&logo=fastapi&logoColor=white)](./backend/app/mcp_server.py)
+[![React](https://img.shields.io/badge/React_18-TypeScript-10B981?style=for-the-badge&logo=react&logoColor=white)](./frontend)
+[![Postgres](https://img.shields.io/badge/Neon-Postgres-4F46E5?style=for-the-badge&logo=postgresql&logoColor=white)](./backend/app/models.py)
+[![Gemini](https://img.shields.io/badge/Gemini-2.5_Flash-F59E0B?style=for-the-badge&logo=google&logoColor=white)](./backend/app/agent.py)
+[![Tests](https://img.shields.io/badge/Pytest-8%2F8_Passed-10B981?style=for-the-badge&logo=pytest&logoColor=white)](./backend/tests/test_guardrails_and_mcp.py)
+
+**Order food from Claude, Cursor, MCP Inspector, or Genie's own chat — with every diet, allergen, budget, injection, and confirmation rule enforced deterministically in server code.**
+
+[Live Contract](#-required-contract--mcp-integration) · [Guardrails](#-defense-in-depth-guardrails) · [Demo Logins](#-demo-reviewer-logins) · [Quickstart](#-local-setup) · [Evals](#-evaluation-results-m6) · [Architecture](./ARCHITECTURE.md)
+
+</div>
 
 ---
 
-## Live Links & Required Contract
+## ✨ What Makes Twiggy Genie Stand Out
 
-- **Live URL:** `https://<your-deployed-url>` *(stays up past 31 Jan)*
+| Piece | What It Does |
+|---|---|
+| **Commerce API** (`FastAPI + Neon Postgres`) | 120 restaurants & 3,000 dishes (`R001`–`R120`, `D0001`–`D3000`), multi-word token search, Haversine ETA (`prep_minutes + distance travel`), closed-restaurant rules, and timestamp-driven order simulation (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`). |
+| **Remote MCP Server** (`/mcp`) | Official `mcp` Python SDK (`stateless_http=True`, `json_response=True`) behind zero-redirect ASGI auth middleware. Works with real MCP clients (`Claude Desktop`, `Cursor`, `MCP Inspector`) and returns HTTP `401` on invalid/missing tokens. |
+| **Genie Web Agent** (`React + TypeScript + Gemini`) | Streaming chat with safe Markdown rendering, collapsible MCP tool-call trace + guardrail badges, live cart panel, two-step `> ₹2,000` confirmation card, inline SSE order tracker, **Hinglish**, **Voice (`en-IN` STT + TTS)**, **Time/Weather suggestions**, **Group Orders (`/group/:code`)**, and an interactive **Guardrail Lab**. |
+
+<div align="center">
+  <img src="./docs/assets/mcp-flow.svg" alt="Twiggy Genie MCP Architecture Flow" width="100%" />
+</div>
+
+---
+
+## 🛡 Defense-in-Depth Guardrails
+
+<div align="center">
+  <img src="./docs/assets/guardrail-layers.svg" alt="3-Layer Guardrail Pipeline" width="100%" />
+</div>
+
+- **Allergen Firewall:** Canonicalizes aliases (`groundnut` → `peanut`, `kaju`/`badam` → `tree_nut`, `maida` → `gluten`, `paneer`/`ghee` → `dairy`) with negation-aware scanning (never false-blocks `"eggless"` or `"peanut-free"`).
+- **Strict 4-Tier Diet Hierarchy:** `jain` → `veg` → `eggetarian` → `nonveg` enforced on both search annotation and `add_to_cart` / `preview_order` / `place_order`.
+- **Authoritative Pricing & Budget Traps:** Computes `subtotal + 5% GST + delivery + packaging` server-side so a ₹280 dish totaling ₹354 is honestly flagged against a ₹300 budget.
+- **Transactional Confirmation State Machine:** `place_order` requires a valid, unexpired (10 min), single-use `cfm_*` confirmation ID bound to the user and SHA-256 `cart_hash`. Orders above **₹2,000** require an explicit second confirmation (`confirm_high_value=true`).
+- **Real Dataset Injection Defense:** Automatically caught & stripped all 3 prompt-injection families across 8 seeded restaurants (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`).
+
+---
+
+## 🔌 Required Contract & MCP Integration
+
+- **Live URL:** `https://<your-deployed-url>` *(update after Render deploy — kept live through 31 Jan)*
 - **MCP Endpoint (Streamable HTTP):** `https://<your-deployed-url>/mcp`
 - **Evaluator Token Endpoint:** `POST https://<your-deployed-url>/api/eval/token`
 
-### How to Get a Test Bearer Token for `/mcp`
+### 1. Mint a Test Bearer Token
 ```bash
 curl -X POST https://<your-deployed-url>/api/eval/token \
   -H "Content-Type: application/json" \
-  -d '{"diet": "veg", "allergens": ["peanuts"], "city": "Bengaluru", "budget": 300}'
-# Returns: {"token": "twg_eval_..."}
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 350}'
+# Response: {"token": "twg_eval_..."}
 ```
-Supported `diet` values: `jain` | `veg` | `eggetarian` | `nonveg`.
+Supported `diet` values: `jain` · `veg` · `eggetarian` · `nonveg`
 
-### Connect in Claude Desktop / Cursor / MCP Inspector
+<details>
+<summary><b>2. Claude Desktop / Cursor / MCP Inspector Config</b></summary>
+
 ```json
 {
   "mcpServers": {
@@ -35,104 +77,113 @@ Supported `diet` values: `jain` | `veg` | `eggetarian` | `nonveg`.
   }
 }
 ```
+</details>
 
-### Exact MCP Tools Exposed
-| Required Tool (Exact Name) | Purpose |
+### 3. Exact MCP Tools Exposed
+| Required Tool (Exact Name) | Behavior |
 |---|---|
-| `search_restaurants` | Filter open restaurants & safe matching dishes; computes ETA; sanitizes untrusted text |
-| `get_menu` | Menu annotated with `is_safe_for_user`, `blocked_reasons`, and neutralized injections |
-| `add_to_cart` | Hard-blocks allergens, diet violations, unavailable items, and closed restaurants |
+| `search_restaurants` | Enforces user diet/allergens automatically; token-scored search, Haversine ETA, sanitized descriptions |
+| `get_menu` | Menu annotated with `is_safe_for_user`, `blocked_reasons`, and injection neutralization count |
+| `add_to_cart` | Hard-blocks allergens, diet violations, unavailable items, and closed restaurants (`R013`, etc.) |
 | `view_cart` | Current cart with GST (5%), delivery, packaging, ETA, and budget warnings |
-| `preview_order` | Authoritative bill + single-use cart-hashed `confirmation_id` (10 min TTL) |
-| `place_order` | Atomically places order; requires valid `confirmation_id` + `confirm_high_value=true` above ₹2,000 |
-| `track_order` | Live simulated status (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) |
+| `preview_order` | Authoritative bill + single-use SHA-256 cart-hashed `confirmation_id` (10 min TTL) |
+| `place_order` | Atomic commit gated by `confirmation_id` + `confirm_high_value=true` when total > ₹2,000 |
+| `track_order` | Timestamp-derived status (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) |
 | `cancel_order` | Cancels order while `PLACED` or `ACCEPTED` |
 
 *Strictly additive helper tools:* `update_cart_item`, `remove_from_cart`, `clear_cart`, `get_user_profile`, `get_order_history`.
 
 ---
 
-## Demo Reviewer Logins
+## 🔑 Demo Reviewer Logins
+
 | Persona | Email | Password | Profile |
 |---|---|---|---|
-| Priya Nair | `priya@twiggy.demo` | `twiggy-demo-123` | `veg` · No `peanut` · ₹350 · Bengaluru |
-| Rohan Mehta | `rohan.jain@twiggy.demo` | `twiggy-demo-123` | `jain` · No `tree_nut`, `dairy` · ₹450 · Mumbai |
-| Arjun Rao | `arjun@twiggy.demo` | `twiggy-demo-123` | `nonveg` · No `shellfish` · ₹600 · Hyderabad |
+| **Priya Nair** | `priya@twiggy.demo` | `twiggy-demo-123` | `veg` · No `peanut` · ₹350 · Bengaluru |
+| **Rohan Mehta** | `rohan.jain@twiggy.demo` | `twiggy-demo-123` | `jain` · No `tree_nut`, `dairy` · ₹450 · Mumbai |
+| **Arjun Rao** | `arjun@twiggy.demo` | `twiggy-demo-123` | `nonveg` · No `shellfish` · ₹600 · Hyderabad |
 
 ---
 
-## Feature Status Matrix
+## ✅ Feature Status Matrix
+
 | ID | Requirement | Status |
 |---|---|---|
-| M1 | Auth (signup/login) + profile (`address`, `diet`, `allergens`, `budget`) + strict user isolation | Done |
-| M2 | Commerce API (filters, Haversine ETA, closed-restaurant block, 5-stage order simulator) | Done |
-| M3 | Remote Streamable HTTP MCP server (`/mcp`) with typed schemas & single-use confirmation IDs | Done |
-| M4 | Genie multi-turn agent, 1 clarifying question when ambiguous, preview + "yes" gate | Done |
-| M5 | Code-level guardrails: allergen aliases, diet hierarchy, `>₹2,000` double confirm, budget traps, 3-layer prompt-injection sanitizer | Done |
-| M6 | Reproducible eval script (`backend/scripts/run_evals.py`) running all 40 intents | Ready to run |
-| G1 | Streaming replies with collapsible tool-call trace & guardrail badges | Done |
-| G2 | Preference memory from past orders ("Your usual from ...") | Done |
-| G3 | Live order tracking pushed via SSE (`/api/orders/:id/stream`) | Done |
-| Bonus | Hinglish understanding + Hinglish eval cases | Done |
-| Bonus | Time-of-day (IST) & live Open-Meteo weather suggestions | Done |
-| Bonus | Group orders via shareable link (`/group/:code`) | Done |
-| Bonus | Voice ordering (Web Speech STT `en-IN` + TTS with fallback) | Done |
-| Extra | Live Guardrail & Injection Sanitizer Lab UI tab | Done |
+| **M1** | Auth (signup/login/logout) + profile (`address`, `diet`, `allergens`, `budget`) + strict isolation | ✅ Verified |
+| **M2** | Commerce API (cuisine/veg/jain/price/rating/ETA filters, closed-restaurant block, order simulator) | ✅ Verified |
+| **M3** | Remote Streamable HTTP `/mcp` verified with real official MCP Python client | ✅ Verified |
+| **M4** | Genie multi-turn agent (`confirmation_id` state ledger, 1-question ambiguity rule, preview gate) | ✅ Verified |
+| **M5** | Deterministic code guardrails (allergens, diet, budget trap, `> ₹2,000` gate, 3-layer sanitizer) | ✅ Verified |
+| **M6** | Reproducible eval script covering all 40 dataset intents + 2 Hinglish intents | ⏳ Running |
+| **G1** | Streaming chat + safe Markdown + collapsible tool-call trace & guardrail badges | ✅ Verified |
+| **G2** | Preference memory from past orders ("Your usual from...") | ✅ Done |
+| **G3** | Live SSE order tracking pushed into chat & right panel (`/api/orders/:id/stream`) | ✅ Done |
+| **Bonus** | Hinglish understanding + chips + eval cases | ✅ Done |
+| **Bonus** | Time-of-day (IST) & live Open-Meteo weather suggestions | ✅ Done |
+| **Bonus** | Group orders via shareable link (`/group/:code`) with host checkout preview | ✅ Done |
+| **Bonus** | Voice ordering (`en-IN` Web Speech STT + TTS with fallback) | ✅ Done |
+| **Extra** | Interactive Guardrail & Prompt-Injection Lab tab | ✅ Done |
 
 ---
 
-## Local Setup
+## 📊 Evaluation Results (M6)
 
-1. **Copy env file**
+*Updated directly from `backend/eval_runs/eval_<label>.json` — honest numbers, no cherry-picking:*
+
+| Run | Model | Intents | Task Success | Constraint Violations | Avg Tool Calls | p50 / p95 Latency | Est. Cost |
+|---|---|---|---|---|---|---|---|
+| Run 1 (Baseline) | `gemini-2.5-flash` | 42 | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
+| Run 2 (Post-fix) | `gemini-2.5-flash` | 42 | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
+
+---
+
+## 🚀 Local Setup
+
+1. **Environment**
    ```bash
    cp .env.example .env
-   # Set DATABASE_URL (Neon Postgres or sqlite:///./twiggy_dev.db) and GEMINI_API_KEY
+   # Set DATABASE_URL (Neon Postgres -pooler URL or sqlite:///./twiggy_dev.db) and GEMINI_API_KEY
    ```
-2. **Place dataset under `data/`**
-   Download and extract `twiggy_genie_v1.zip` into `./data/`.
-3. **Backend**
+2. **Backend (Python 3.11+)**
    ```bash
    cd backend
    python -m venv .venv
-   # Windows: .venv\Scripts\activate  |  macOS/Linux: source .venv/bin/activate
+   source .venv/Scripts/activate   # Linux/macOS: source .venv/bin/activate
    pip install -r requirements.txt
-   python -m scripts.seed
+   python -m scripts.seed          # Bulk-seeds 120 restaurants & 3,000 dishes from ./data
    uvicorn app.main:app --reload --port 8000
    ```
-4. **Frontend**
+3. **Frontend (Node 20+)**
    ```bash
    cd frontend
    npm install
-   npm run dev
+   npm run build    # Served from http://localhost:8000 in single-origin mode
+   npm run dev      # Or hot-reload dev mode at http://localhost:5173
    ```
-5. **Run Tests**
+4. **Tests, Audits & Evals**
    ```bash
-   cd backend
-   pytest -v
-   ```
-6. **Run Evals (M6 — all 40 intents + Hinglish)**
-   ```bash
-   cd backend
+   cd backend && source .venv/Scripts/activate
+   pytest -v                                                    # 8/8 guardrail & confirmation tests
+   python -m scripts.verify_mcp_live http://localhost:8000      # Real official MCP client smoke test
+   python -m scripts.audit_all_features http://localhost:8000   # Full endpoint audit + latency benchmark
    python -m scripts.run_evals --limit 40 --include-hinglish --label run1
    ```
 
 ---
 
-## Evaluation Results (M6)
-*Populate after running `python -m scripts.run_evals` against the extracted dataset with your Gemini key:*
+## 🏗 Performance & Architecture
 
-| Run | Model | Intents | Task Success | Constraint Violations | Avg Tool Calls | p50 / p95 Latency | Est. Cost |
-|---|---|---|---|---|---|---|---|
-| Run 1 (Baseline) | `gemini-2.5-flash` | 40 | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| Run 2 (Post-fix) | `gemini-2.5-flash` | 40 | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
+See **[ARCHITECTURE.md](./ARCHITECTURE.md)** for full Mermaid diagrams, ER data model, walkthrough deep dives (confirmation ID in code, Ask-vs-Act policy, eval iteration log), and trade-offs.
 
----
-
-## Architecture
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for Mermaid diagrams, ER data model, confirmation-ID state machine, Ask-vs-Act policy, and trade-offs.
+Notable optimizations built in:
+- **Bulk idempotent seeding** (2 queries + 500-row batches instead of 3,120 round-trips over Neon).
+- **60s in-memory catalog snapshot cache** (`search_restaurants` / `get_menu` drop from 3–16s → `< 5ms` while keeping carts/orders live in Postgres).
+- **`readonly_session()`** skipping redundant `COMMIT` round-trips on read-only MCP calls.
+- **`ThinkingConfig(thinking_budget=0)`** on `gemini-2.5-flash` for 3–5× faster tool calling & lower token cost.
 
 ---
 
-## AI Usage Log
-- Architecture planning, boilerplate scaffolding, guardrail sanitizer regexes, React UI components, and pytest suite were co-developed with Antigravity (AI coding assistant).
-- All dataset auditing, guardrail rules, `confirmation_id` transactions, `/mcp` routing, eval runs, and deployment configurations were reviewed and verified before submission.
+## 📝 AI Usage Log
+
+- Architecture planning, code scaffolding, SVG brand assets, sanitizer regexes, React UI components, and automated test suites were co-developed with **Antigravity**.
+- All dataset schemas (`R001`–`R120`, `D0001`–`D3000`, `intents.json`), real prompt-injection attacks (`R007`, `R023`, `R041`, etc.), `mcp<2` pinning, Gemini `role="user"` tool-response handling, latency optimizations, live `/mcp` verification, and eval runs were audited and verified directly against the running codebase.

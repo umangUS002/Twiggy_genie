@@ -24,11 +24,12 @@ def _build_engine(url: str) -> Engine:
         if ":memory:" in url:
             kwargs["poolclass"] = StaticPool
     else:
-        # Ideal settings for Neon serverless Postgres pooled connections
-        kwargs["pool_pre_ping"] = True
-        kwargs["pool_recycle"] = 300
-        kwargs["pool_size"] = 5
-        kwargs["max_overflow"] = 10
+        # Ideal settings for Neon serverless Postgres pooled connections:
+        # pool_recycle=180 rotates before idle timeout without paying a SELECT 1 pre-ping on every click
+        kwargs["pool_pre_ping"] = False
+        kwargs["pool_recycle"] = 180
+        kwargs["pool_size"] = 8
+        kwargs["max_overflow"] = 12
     eng = create_engine(url, **kwargs)
     if is_sqlite:
         @event.listens_for(eng, "connect")
@@ -69,7 +70,7 @@ def get_db() -> Generator[Session, None, None]:
 
 @contextmanager
 def session_scope() -> Generator[Session, None, None]:
-    """Context manager for MCP tools and background/CLI scripts."""
+    """Context manager for mutating MCP tools and background/CLI scripts."""
     db = SessionLocal()
     try:
         yield db
@@ -77,5 +78,15 @@ def session_scope() -> Generator[Session, None, None]:
     except Exception:
         db.rollback()
         raise
+    finally:
+        db.close()
+
+
+@contextmanager
+def readonly_session() -> Generator[Session, None, None]:
+    """Lightweight read-only session (skips redundant COMMIT round-trip over remote Neon)."""
+    db = SessionLocal()
+    try:
+        yield db
     finally:
         db.close()

@@ -133,13 +133,22 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "MISSING_TOKEN", "message": "Authorization: Bearer <token> header is required."},
         )
-    principal = authenticate_bearer_token(db, raw)
-    if not principal:
+    digest = hash_token(raw.strip())
+    stmt = (
+        select(AuthToken, User)
+        .join(User, User.id == AuthToken.user_id)
+        .where(AuthToken.token_hash == digest)
+    )
+    row = db.execute(stmt).first()
+    if not row:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_TOKEN", "message": "Bearer token is invalid, expired, or revoked."},
         )
-    user = db.get(User, principal.user_id)
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+    token_row, user = row
+    if token_row.revoked_at is not None or ensure_aware(token_row.expires_at) <= utcnow():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_TOKEN", "message": "Bearer token is invalid, expired, or revoked."},
+        )
     return user

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Plus, ShieldAlert, Users, UtensilsCrossed } from 'lucide-react'
-import { api } from '../lib/api'
-import type { DietType, GroupOrderData } from '../types'
+import { CheckCircle2, Plus, ShieldAlert, ShoppingBag, Users, UtensilsCrossed } from 'lucide-react'
+import { api, getStoredToken } from '../lib/api'
+import type { DietType, GroupOrderData, OrderPreview, UserProfile } from '../types'
 
 interface Props {
   code: string
@@ -11,21 +11,75 @@ const ALLERGEN_OPTIONS = ['peanut', 'tree_nut', 'dairy', 'gluten', 'egg', 'shell
 
 export function GroupOrderPage({ code }: Props) {
   const [group, setGroup] = useState<GroupOrderData | null>(null)
+  const [viewer, setViewer] = useState<UserProfile | null>(null)
   const [name, setName] = useState('')
   const [diet, setDiet] = useState<DietType>('veg')
   const [allergens, setAllergens] = useState<string[]>([])
   const [msg, setMsg] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null)
   const [loading, setLoading] = useState(true)
+  const [checkingOut, setCheckingOut] = useState(false)
+  const [preview, setPreview] = useState<OrderPreview | null>(null)
+  const [highValAck, setHighValAck] = useState(false)
 
   const load = async () => {
     setLoading(true)
     try {
       const data = await api.getGroup(code)
       setGroup(data)
+      if (getStoredToken()) {
+        api
+          .getProfile()
+          .then((u) => {
+            setViewer(u)
+            if (!name) setName(u.name)
+            setDiet(u.diet)
+            setAllergens(u.allergens || [])
+          })
+          .catch(() => {})
+      }
     } catch (e: any) {
       setMsg({ text: e.message, kind: 'err' })
     } finally {
       setLoading(false)
+    }
+  }
+
+  const isHost = Boolean(viewer && group && viewer.id === group.host_user_id)
+
+  const handleHostCheckoutPreview = async () => {
+    if (!group) return
+    setCheckingOut(true)
+    setHighValAck(false)
+    setMsg(null)
+    try {
+      const res = await api.checkoutGroupPreview(group.code)
+      setPreview(res.preview)
+      setGroup((prev) => (prev ? { ...prev, status: 'LOCKED' } : prev))
+      setMsg({ text: `Loaded into your cart! Confirmation ID: ${res.preview.confirmation_id}`, kind: 'ok' })
+    } catch (e: any) {
+      setMsg({ text: e.message, kind: 'err' })
+    } finally {
+      setCheckingOut(false)
+    }
+  }
+
+  const handleHostPlaceOrder = async () => {
+    if (!preview) return
+    if (preview.requires_high_value_confirm && !highValAck) {
+      setHighValAck(true)
+      return
+    }
+    setCheckingOut(true)
+    setMsg(null)
+    try {
+      const order = await api.placeOrder(preview.confirmation_id, highValAck, 'UPI')
+      setPreview(null)
+      setHighValAck(false)
+      setMsg({ text: `Order placed! Order ID: ${order.order_id} (Total ₹${order.grand_total.toFixed(2)})`, kind: 'ok' })
+    } catch (e: any) {
+      setMsg({ text: e.message, kind: 'err' })
+    } finally {
+      setCheckingOut(false)
     }
   }
 
@@ -180,6 +234,59 @@ export function GroupOrderPage({ code }: Props) {
                 <span>₹{group.grand_total.toFixed(2)}</span>
               </div>
             </div>
+
+            {isHost && group.items.length > 0 && !preview && (
+              <button
+                type="button"
+                disabled={checkingOut}
+                onClick={handleHostCheckoutPreview}
+                className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                {checkingOut ? 'Preparing Checkout…' : 'Host: Checkout Preview'}
+              </button>
+            )}
+
+            {preview && (
+              <div className="mt-3 rounded-xl border-2 border-[#FC5C2C] bg-orange-50/50 p-3 text-xs">
+                <div className="font-extrabold text-[#E0461A]">Authoritative Group Preview</div>
+                <div className="mt-1 font-mono text-[10px] text-slate-600 break-all">
+                  ID: {preview.confirmation_id}
+                </div>
+                <div className="mt-1 font-semibold text-slate-800">
+                  Total: ₹{preview.grand_total.toFixed(2)} · ETA {preview.eta_minutes}m
+                </div>
+                {preview.requires_high_value_confirm && (
+                  <div className="mt-2 rounded-lg border border-rose-200 bg-rose-50 p-2 text-[11px] font-semibold text-rose-700">
+                    {highValAck ? (
+                      <span className="flex items-center gap-1">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> High-value (&gt;₹2,000) confirmed — click again to place!
+                      </span>
+                    ) : (
+                      'Total exceeds ₹2,000 — two-step confirmation required.'
+                    )}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={checkingOut}
+                  onClick={handleHostPlaceOrder}
+                  className="mt-2 w-full rounded-xl bg-[#FC5C2C] py-2 text-xs font-extrabold text-white hover:bg-[#E0461A] disabled:opacity-50"
+                >
+                  {checkingOut
+                    ? 'Placing…'
+                    : preview.requires_high_value_confirm && !highValAck
+                      ? 'Step 1: Confirm Order Above ₹2,000'
+                      : `Confirm & Place Order (₹${preview.grand_total.toFixed(2)})`}
+                </button>
+              </div>
+            )}
+
+            {!isHost && group.items.length > 0 && (
+              <p className="mt-3 text-[11px] text-slate-500">
+                Sign in as the group host to load these items into checkout preview and place the order.
+              </p>
+            )}
           </div>
         </div>
       </div>

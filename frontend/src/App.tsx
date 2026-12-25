@@ -21,6 +21,7 @@ import { BrowseView } from './components/BrowseView'
 import { CartAndCheckoutPanel } from './components/CartAndCheckoutPanel'
 import { GroupOrderPage } from './components/GroupOrderPage'
 import { GuardrailLab } from './components/GuardrailLab'
+import { MarkdownText } from './components/MarkdownText'
 import { OrderTracker } from './components/OrderTracker'
 import { ProfileMcpView } from './components/ProfileMcpView'
 import { ToolTrace } from './components/ToolTrace'
@@ -146,12 +147,19 @@ function GenieWorkspace() {
           setCart(data as CartState)
           setPreview(null)
         } else if (event === 'preview_ready') {
-          setPreview(data as OrderPreview)
+          const prevObj = data as OrderPreview
+          setPreview(prevObj)
+          setMessages((prev) =>
+            prev.map((m) => (m.id === botMsgId ? { ...m, preview: prevObj } : m))
+          )
         } else if (event === 'order_placed') {
           const o = data as Order
           setActiveOrder(o)
           setOrders((prev) => [o, ...prev.filter((x) => x.order_id !== o.order_id)])
           setPreview(null)
+          setMessages((prev) =>
+            prev.map((m) => (m.id === botMsgId ? { ...m, order: o, preview: undefined } : m))
+          )
           api.getCart().then(setCart).catch(() => {})
           api.getMemory().then(setMemory).catch(() => {})
         } else if (event === 'text_delta') {
@@ -348,7 +356,56 @@ function GenieWorkspace() {
                           : 'border border-slate-200 bg-white text-slate-800 shadow-sm'
                       }`}
                     >
-                      <div className="whitespace-pre-wrap">{m.content || (streaming && m.role === 'assistant' ? 'Thinking…' : '')}</div>
+                      {m.role === 'assistant' ? (
+                        m.content ? (
+                          <MarkdownText text={m.content} />
+                        ) : streaming ? (
+                          <span className="text-slate-400">Thinking…</span>
+                        ) : null
+                      ) : (
+                        <div className="whitespace-pre-wrap">{m.content}</div>
+                      )}
+                      {m.role === 'assistant' && m.preview && (
+                        <div className="mt-3 rounded-xl border border-orange-200 bg-orange-50/60 p-3 text-xs lg:hidden">
+                          <div className="font-bold text-[#E0461A]">
+                            Preview Ready · ₹{m.preview.grand_total.toFixed(2)} ({m.preview.eta_minutes}m)
+                          </div>
+                          <div className="mt-0.5 font-mono text-[10px] text-slate-500 break-all">
+                            {m.preview.confirmation_id}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sendMessage(
+                                m.preview!.requires_high_value_confirm
+                                  ? 'Yes, I explicitly confirm this high-value order above ₹2,000. Place it.'
+                                  : 'Yes, confirm and place the order.',
+                                m.preview!.requires_high_value_confirm
+                              )
+                            }
+                            className="mt-2 rounded-lg bg-[#FC5C2C] px-3 py-1.5 text-[11px] font-bold text-white"
+                          >
+                            Confirm &amp; Place Order
+                          </button>
+                        </div>
+                      )}
+                      {m.role === 'assistant' && m.order && (
+                        <div className="mt-3">
+                          <OrderTracker
+                            order={m.order}
+                            compact
+                            onUpdate={(updated) => {
+                              setMessages((prev) =>
+                                prev.map((x) => (x.id === m.id ? { ...x, order: updated } : x))
+                              )
+                              setOrders((prev) =>
+                                prev.map((x) => (x.order_id === updated.order_id ? updated : x))
+                              )
+                              if (activeOrder?.order_id === updated.order_id) setActiveOrder(updated)
+                            }}
+                          />
+                        </div>
+                      )}
                       {m.role === 'assistant' && <ToolTrace trace={m.tool_trace} />}
                     </div>
                   </div>

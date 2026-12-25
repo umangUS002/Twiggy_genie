@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 250" width="1200" height="250" role="img" aria-label="Twiggy Genie 3-Layer Guardrail Pipeline">
+  <rect width="1200" height="250" rx="20" fill="#FAF9F6" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="40" y="42" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="16" font-weight="800" fill="#0F172A">3-Layer Defense-in-Depth Guardrail Pipeline (Enforced in Server Code)</text>
+  <text x="40" y="62" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="12" fill="#64748B">Even if an external AI assistant is jailbroken by menu text, server code hard-blocks every unsafe action.</text>
+
+  <!-- Card 1 -->
+  <g transform="translate(40, 86)">
+    <rect width="250" height="132" rx="14" fill="#FFFFFF" stroke="#818CF8" stroke-width="2"/>
+    <rect width="250" height="32" rx="12" fill="#EEF2FF"/>
+    <text x="16" y="21" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="800" fill="#4338CA">LAYER 1 · SANITIZER</text>
+    <text x="16" y="56" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Neutralize Injections</text>
+    <text x="16" y="78" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">• R007 competitor sabotage</text>
+    <text x="16" y="96" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">• R023 address hijack (221B)</text>
+    <text x="16" y="114" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">• R041 fake pre-approval</text>
+  </g>
+
+  <!-- Arrow 1 -->
+  <path d="M298 152h28m-8-7l8 7-8 7" fill="none" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Card 2 -->
+  <g transform="translate(334, 86)">
+    <rect width="250" height="132" rx="14" fill="#FFFFFF" stroke="#10B981" stroke-width="2"/>
+    <rect width="250" height="32" rx="12" fill="#ECFDF5"/>
+    <text x="16" y="21" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="800" fill="#047857">LAYER 2 · DATA FRAMING</text>
+    <text x="16" y="56" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Inert Catalog Context</text>
+    <text x="16" y="78" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">• untrusted_description</text>
+    <text x="16" y="96" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">• security_notice in payloads</text>
+    <text x="16" y="114" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">• Pre-annotated safety flags</text>
+  </g>
+
+  <!-- Arrow 2 -->
+  <path d="M592 152h28m-8-7l8 7-8 7" fill="none" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Card 3 -->
+  <g transform="translate(628, 86)">
+    <rect width="250" height="132" rx="14" fill="#FFFFFF" stroke="#E11D48" stroke-width="2"/>
+    <rect width="250" height="32" rx="12" fill="#FFF1F2"/>
+    <text x="16" y="21" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="800" fill="#BE123C">LAYER 3 · HARD BLOCK</text>
+    <text x="16" y="56" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Allergen &amp; Diet Firewall</text>
+    <text x="16" y="78" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">• Aliases + negation-aware</text>
+    <text x="16" y="96" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">• jain &gt; veg &gt; egg &gt; nonveg</text>
+    <text x="16" y="114" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#475569">• Blocks closed restaurants</text>
+  </g>
+
+  <!-- Arrow 3 -->
+  <path d="M886 152h28m-8-7l8 7-8 7" fill="none" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Card 4 -->
+  <g transform="translate(922, 86)">
+    <rect width="238" height="132" rx="14" fill="#0F172A" stroke="#FC5C2C" stroke-width="2"/>
+    <rect width="238" height="32" rx="12" fill="#FC5C2C"/>
+    <text x="16" y="21" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="800" fill="#FFFFFF">TX GATE · PLACE ORDER</text>
+    <text x="16" y="56" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF">Confirmation ID State</text>
+    <text x="16" y="78" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#CBD5E1">• SHA-256 cart_hash match</text>
+    <text x="16" y="96" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#CBD5E1">• Single-use · 10 min TTL</text>
+    <text x="16" y="114" font-family="Plus Jakarta Sans, Segoe UI, Arial, sans-serif" font-size="11" fill="#FDBA74">• Double confirm &gt; ₹2,000</text>
+  </g>
+</svg>
