@@ -109,8 +109,14 @@ fastapi_app.add_middleware(
 
 
 # ---------------------------------------------------------------------------
-# Health & Discovery
+# Health, Zero-DB Keep-Alive Ping & Discovery
 # ---------------------------------------------------------------------------
+@fastapi_app.get("/api/ping")
+def keepalive_ping() -> dict[str, str]:
+    """Zero-DB endpoint for 10-min keep-alive pings (keeps Render warm while letting Neon scale to zero!)."""
+    return {"status": "ok"}
+
+
 @fastapi_app.get("/api/health")
 def health_check(db: Session = Depends(get_db)) -> dict[str, Any]:
     rest_count = db.scalar(select(func.count(Restaurant.id))) or 0
