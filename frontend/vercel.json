@@ -1,0 +1,20 @@
+{
+  "rewrites": [
+    {
+      "source": "/mcp",
+      "destination": "https://twiggy-genie-backend-14ou.onrender.com/mcp"
+    },
+    {
+      "source": "/mcp/",
+      "destination": "https://twiggy-genie-backend-14ou.onrender.com/mcp/"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "https://twiggy-genie-backend-14ou.onrender.com/api/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
