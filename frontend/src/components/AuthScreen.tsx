@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowRight, UtensilsCrossed } from 'lucide-react'
 import { api, setStoredToken } from '../lib/api'
 import type { DietType, UserProfile } from '../types'
@@ -27,6 +27,11 @@ export function AuthScreen({ onAuth }: Props) {
   const [budget, setBudget] = useState(400)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  // Silently wake Render backend while user views the instant-loading Vercel login screen
+  useEffect(() => {
+    api.health().catch(() => {})
+  }, [])
 
   const switchMode = (next: 'login' | 'signup') => {
     setMode(next)
