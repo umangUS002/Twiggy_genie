@@ -111,9 +111,9 @@ fastapi_app.add_middleware(
 # ---------------------------------------------------------------------------
 # Health, Zero-DB Keep-Alive Ping & Discovery
 # ---------------------------------------------------------------------------
-@fastapi_app.get("/api/ping")
+@fastapi_app.api_route("/api/ping", methods=["GET", "HEAD"])
 def keepalive_ping() -> dict[str, str]:
-    """Zero-DB endpoint for 10-min keep-alive pings (keeps Render warm while letting Neon scale to zero!)."""
+    """Zero-DB endpoint for 10-min keep-alive pings (supports GET + HEAD for UptimeRobot)."""
     return {"status": "ok"}
 
 
