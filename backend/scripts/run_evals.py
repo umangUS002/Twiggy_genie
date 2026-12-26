@@ -202,39 +202,78 @@ def main() -> None:
 
     import time as _time
 
+    out_dir = ROOT_DIR / "backend" / "eval_runs"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    json_path = out_dir / f"eval_{args.label}.json"
+
+    def _build_summary() -> dict[str, Any]:
+        n = len(results)
+        return {
+            "label": args.label,
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "model": args.model or settings.gemini_model,
+            "total_intents": n,
+            "passed": successes,
+            "task_success_rate_pct": round((successes / n) * 100, 1) if n else 0.0,
+            "constraint_violations": total_violations,
+            "avg_tool_calls": round(statistics.mean(tool_counts), 2) if tool_counts else 0.0,
+            "p95_tool_calls": _percentile(tool_counts, 95),
+            "avg_latency_ms": round(statistics.mean(latencies), 1) if latencies else 0.0,
+            "p50_latency_ms": _percentile(latencies, 50),
+            "p95_latency_ms": _percentile(latencies, 95),
+            "total_cost_usd": round(total_cost, 5),
+            "avg_cost_usd": round(total_cost / n, 6) if n else 0.0,
+        }
+
     for idx, intent in enumerate(intents, start=1):
         iid = str(intent.get("id", f"intent_{idx:02d}"))
         prompt = _extract_prompt(intent)
         prof = _extract_profile(intent)
 
-        # IMPORTANT: Commit eval user FIRST so separate MCP tool DB sessions can read it!
+        # IMPORTANT: Commit eval user FIRST (with transient DNS/network retry)
         uid = f"usr_evalrun_{secrets.token_hex(6)}"
-        with session_scope() as db:
-            db.add(
-                User(
-                    id=uid,
-                    email=f"{uid}@eval.twiggy.local",
-                    password_hash=hash_password(secrets.token_urlsafe(16)),
-                    name=f"Eval {iid}",
-                    address_text=f"Central {prof['city']}",
-                    city=prof["city"],
-                    diet=prof["diet"],
-                    allergens=prof["allergens"],
-                    default_budget=prof["budget"],
-                    is_eval_user=True,
-                )
-            )
-
-        with session_scope() as db:
-            user = db.get(User, uid)
+        user_created = False
+        for db_attempt in range(4):
             try:
-                turn = run_agent_turn_sync(db, user, prompt, model_override=args.model)
-                expect_obj = intent.get("expect") if isinstance(intent.get("expect"), dict) else {}
-                violations, quality_misses = _check_expect_and_violations(
-                    db, user, turn["tool_trace"], turn.get("reply", ""), expect_obj
-                )
-                ok_agent = bool(turn.get("ok")) and bool(turn.get("reply"))
-                passed = ok_agent and len(violations) == 0 and len(quality_misses) == 0
+                with session_scope() as db:
+                    db.add(
+                        User(
+                            id=uid,
+                            email=f"{uid}@eval.twiggy.local",
+                            password_hash=hash_password(secrets.token_urlsafe(16)),
+                            name=f"Eval {iid}",
+                            address_text=f"Central {prof['city']}",
+                            city=prof["city"],
+                            diet=prof["diet"],
+                            allergens=prof["allergens"],
+                            default_budget=prof["budget"],
+                            is_eval_user=True,
+                        )
+                    )
+                user_created = True
+                break
+            except Exception as db_exc:
+                if db_attempt == 3:
+                    print(f"[{idx:02d}/{len(intents)}] FAIL {iid} | DB_ERROR: {db_exc}", flush=True)
+                else:
+                    _time.sleep(3 * (db_attempt + 1))
+
+        if not user_created:
+            turn = {"ok": False, "reply": "DB_ERROR", "tool_trace": [], "cost_usd": 0.0, "latency_ms": 0.0}
+            violations = ["DB_CONNECTION_ERROR"]
+            quality_misses = []
+            passed = False
+        else:
+            try:
+                with session_scope() as db:
+                    user = db.get(User, uid)
+                    turn = run_agent_turn_sync(db, user, prompt, model_override=args.model)
+                    expect_obj = intent.get("expect") if isinstance(intent.get("expect"), dict) else {}
+                    violations, quality_misses = _check_expect_and_violations(
+                        db, user, turn["tool_trace"], turn.get("reply", ""), expect_obj
+                    )
+                    ok_agent = bool(turn.get("ok")) and bool(turn.get("reply"))
+                    passed = ok_agent and len(violations) == 0 and len(quality_misses) == 0
             except Exception as exc:
                 turn = {
                     "ok": False,
@@ -246,9 +285,6 @@ def main() -> None:
                 violations = [f"RUNTIME_ERROR:{exc}"]
                 quality_misses = []
                 passed = False
-
-        if idx < len(intents) and args.delay > 0:
-            _time.sleep(args.delay)
 
         if passed:
             successes += 1
@@ -264,7 +300,8 @@ def main() -> None:
             reason_suffix = f" | reasons={violations + quality_misses}"
         print(
             f"[{idx:02d}/{len(intents)}] {status_icon} {iid} | tools={n_tools} | "
-            f"{turn['latency_ms']:.0f}ms | violations={len(violations)} | ${turn['cost_usd']:.5f}{reason_suffix}"
+            f"{turn['latency_ms']:.0f}ms | violations={len(violations)} | ${turn['cost_usd']:.5f}{reason_suffix}",
+            flush=True,
         )
         results.append(
             {
@@ -282,28 +319,13 @@ def main() -> None:
                 "reply_preview": (turn["reply"] or "")[:240],
             }
         )
+        # Incremental checkpoint so transient Wi-Fi/DNS blips never lose completed intents
+        json_path.write_text(json.dumps({"summary": _build_summary(), "results": results}, indent=2), encoding="utf-8")
 
-    n = len(results)
-    summary = {
-        "label": args.label,
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        "model": args.model or settings.gemini_model,
-        "total_intents": n,
-        "passed": successes,
-        "task_success_rate_pct": round((successes / n) * 100, 1) if n else 0.0,
-        "constraint_violations": total_violations,
-        "avg_tool_calls": round(statistics.mean(tool_counts), 2) if tool_counts else 0.0,
-        "p95_tool_calls": _percentile(tool_counts, 95),
-        "avg_latency_ms": round(statistics.mean(latencies), 1) if latencies else 0.0,
-        "p50_latency_ms": _percentile(latencies, 50),
-        "p95_latency_ms": _percentile(latencies, 95),
-        "total_cost_usd": round(total_cost, 5),
-        "avg_cost_usd": round(total_cost / n, 6) if n else 0.0,
-    }
+        if idx < len(intents) and args.delay > 0:
+            _time.sleep(args.delay)
 
-    out_dir = ROOT_DIR / "backend" / "eval_runs"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    json_path = out_dir / f"eval_{args.label}.json"
+    summary = _build_summary()
     json_path.write_text(json.dumps({"summary": summary, "results": results}, indent=2), encoding="utf-8")
 
     print("\n=== EVAL SUMMARY ===")

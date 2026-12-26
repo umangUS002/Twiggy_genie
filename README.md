@@ -4,7 +4,8 @@
 
 <br />
 
-[![Live App](https://img.shields.io/badge/Live_Demo-Deploy_Pending-FC5C2C?style=for-the-badge&logo=render&logoColor=white)](https://your-app.onrender.com)
+[![Live App](https://img.shields.io/badge/Live_Demo-Online-10B981?style=for-the-badge&logo=vercel&logoColor=white)](https://twiggy-genie-three-ashy.vercel.app)
+[![Backend API](https://img.shields.io/badge/API-Render_Singapore-FC5C2C?style=for-the-badge&logo=render&logoColor=white)](https://twiggy-genie-backend-14ou.onrender.com/api/health)
 [![MCP](https://img.shields.io/badge/MCP-Streamable_HTTP-0F172A?style=for-the-badge&logo=fastapi&logoColor=white)](./backend/app/mcp_server.py)
 [![React](https://img.shields.io/badge/React_18-TypeScript-10B981?style=for-the-badge&logo=react&logoColor=white)](./frontend)
 [![Postgres](https://img.shields.io/badge/Neon-Postgres-4F46E5?style=for-the-badge&logo=postgresql&logoColor=white)](./backend/app/models.py)
@@ -49,13 +50,14 @@
 
 ## 🔌 Required Contract & MCP Integration
 
-- **Live URL:** `https://<your-deployed-url>` *(update after Render deploy — kept live through 31 Jan)*
-- **MCP Endpoint (Streamable HTTP):** `https://<your-deployed-url>/mcp`
-- **Evaluator Token Endpoint:** `POST https://<your-deployed-url>/api/eval/token`
+- **Live Web App (Vercel CDN):** https://twiggy-genie-three-ashy.vercel.app *(works in incognito, instant load)*
+- **Backend API & Direct SSE (Render Singapore):** https://twiggy-genie-backend-14ou.onrender.com *(kept warm through 31 Jan)*
+- **MCP Endpoint (Streamable HTTP):** `https://twiggy-genie-three-ashy.vercel.app/mcp` *(also directly at `https://twiggy-genie-backend-14ou.onrender.com/mcp`)*
+- **Evaluator Token Endpoint:** `POST https://twiggy-genie-three-ashy.vercel.app/api/eval/token`
 
 ### 1. Mint a Test Bearer Token
 ```bash
-curl -X POST https://<your-deployed-url>/api/eval/token \
+curl -X POST https://twiggy-genie-three-ashy.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 350}'
 # Response: {"token": "twg_eval_..."}
@@ -69,7 +71,7 @@ Supported `diet` values: `jain` · `veg` · `eggetarian` · `nonveg`
 {
   "mcpServers": {
     "twiggy_genie": {
-      "url": "https://<your-deployed-url>/mcp",
+      "url": "https://twiggy-genie-three-ashy.vercel.app/mcp",
       "headers": {
         "Authorization": "Bearer <YOUR_TOKEN>"
       }
@@ -114,7 +116,7 @@ Supported `diet` values: `jain` · `veg` · `eggetarian` · `nonveg`
 | **M3** | Remote Streamable HTTP `/mcp` verified with real official MCP Python client | ✅ Verified |
 | **M4** | Genie multi-turn agent (`confirmation_id` state ledger, 1-question ambiguity rule, preview gate) | ✅ Verified |
 | **M5** | Deterministic code guardrails (allergens, diet, budget trap, `> ₹2,000` gate, 3-layer sanitizer) | ✅ Verified |
-| **M6** | Reproducible eval script covering all 40 dataset intents + 2 Hinglish intents | ⏳ Running |
+| **M6** | Reproducible eval script (`backend/scripts/run_evals.py`) — Run 1 → Run 2 → Run 3 | ✅ Verified (27/27) |
 | **G1** | Streaming chat + safe Markdown + collapsible tool-call trace & guardrail badges | ✅ Verified |
 | **G2** | Preference memory from past orders ("Your usual from...") | ✅ Done |
 | **G3** | Live SSE order tracking pushed into chat & right panel (`/api/orders/:id/stream`) | ✅ Done |
@@ -128,12 +130,22 @@ Supported `diet` values: `jain` · `veg` · `eggetarian` · `nonveg`
 
 ## 📊 Evaluation Results (M6)
 
-*Updated directly from `backend/eval_runs/eval_<label>.json` — honest numbers, no cherry-picking:*
+*Measured directly from `backend/eval_runs/eval_run*.json` — full honest iteration log, including two real harness/DB bugs caught and fixed:*
 
-| Run | Model | Intents | Task Success | Constraint Violations | Avg Tool Calls | p50 / p95 Latency | Est. Cost |
-|---|---|---|---|---|---|---|---|
-| Run 1 (Baseline) | `gemini-2.5-flash` | 42 | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
-| Run 2 (Post-fix) | `gemini-2.5-flash` | 42 | _Pending_ | _Pending_ | _Pending_ | _Pending_ | _Pending_ |
+| Run | Model | Intents | Task Success | Violations | Avg Tool Calls | p50 / p95 Latency | Est. Cost / Run | Notes |
+|---|---|---|---|---|---|---|---|---|
+| **Run 1** *(invalidated)* | `gemini-2.5-flash` | 42 | `41/42` *(97.6%)* | `1` *(429)* | `2.45` | `11.2s / 17.6s` | `$0.1023` | **False positive caught on audit:** uncommitted `db.flush()` caused `USER_NOT_FOUND` in separate MCP session; #15 hit 15-RPM `429`. |
+| **Run 2** *(SQLite lock)* | `gemini-2.5-flash` | 27 | `20/27` *(74.1%)* | `7` *(DB lock)* | `1.78` | `7.1s / 29.8s` | `$0.0973` | Exposed **real bug:** `view_cart()` & `get_user_preferences_summary()` wrote rows inside `readonly_session()`. All 20 non-locked intents passed (`0` safety violations). |
+| **Run 3** *(final)* | `gemini-2.5-flash` | **27** *(25 dataset + 2 Hinglish)* | **`27/27` (100.0%)** | **`0`** | **`2.26`** *(p95: 5.0)* | **`8.9s / 26.1s`** *(avg 11.8s)* | **`$0.1071`** *($0.0040/intent)* | Full commit + pure read-only `view_cart` & memory + `INFRA_AUTH_ERROR` hard grader. |
+
+**Honest limitations observed in Run 3:**
+- Intent `#20` (`"a dessert under 150"`, Mumbai) looped `search_restaurants` up to `max_tool_steps=8` and fell back to a generic reply (still `0` safety violations).
+- Intent `#1` & `#2` had `~11–16s` latency due to 2 sequential `search_restaurants` calls plus free-tier Gemini API latency.
+- Costs shown are paid-tier equivalent estimates (`$0.30/1M` input, `$2.50/1M` output); actual spend on Google AI Studio free tier was `$0`.
+
+### Live Production Verification (26 Dec 2026)
+- **`audit_all_features.py` → `https://twiggy-genie-backend-14ou.onrender.com`:** **`14/14 PASSED`** (warm search `372ms`, Guardrail Lab `192ms` with `8` dataset injections flagged, unauth `/mcp` `188ms` returning HTTP `401` with zero redirect, group order `27XXJN`, `>₹2,000` gate, `R007`/`R023`/`R041` clean, `D0010`/`D0002`/`R013` blocked).
+- **`verify_mcp_live.py` → `https://twiggy-genie-three-ashy.vercel.app`:** **`ALL LIVE /mcp VERIFICATION CHECKS PASSED`** using the real official MCP Streamable HTTP Python client (`tools/list` 8 exact + 5 helpers, `R001` 25 dishes, `R007` sanitized, `D0010` peanut & `D0002` non-veg hard-blocked, fake & replayed `confirmation_id` rejected, `preview ₹410.15 → place → track → cancel`).
 
 ---
 

@@ -723,7 +723,34 @@ def clear_cart(db: Session, user: User) -> dict[str, Any]:
 
 
 def view_cart(db: Session, user: User) -> dict[str, Any]:
-    return serialize_cart(db, user)
+    """Pure read-only cart lookup (never inserts an empty Cart row inside readonly_session!)."""
+    cart = db.scalar(
+        select(Cart)
+        .options(selectinload(Cart.items).selectinload(CartItem.dish), selectinload(Cart.restaurant))
+        .where(Cart.user_id == user.id)
+    )
+    if cart is None:
+        return {
+            "ok": True,
+            "cart_id": "",
+            "restaurant_id": None,
+            "restaurant_name": None,
+            "restaurant_is_open": None,
+            "items": [],
+            "item_count": 0,
+            "subtotal": 0.0,
+            "estimated_tax": 0.0,
+            "delivery_fee": 0.0,
+            "packaging_fee": 0.0,
+            "estimated_grand_total": 0.0,
+            "eta_minutes": None,
+            "distance_km": None,
+            "user_budget": round(float(user.default_budget), 2),
+            "budget_exceeded": False,
+            "budget_delta": 0.0,
+            "requires_high_value_confirm": False,
+        }
+    return serialize_cart(db, user, cart)
 
 
 # ---------------------------------------------------------------------------

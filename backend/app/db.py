@@ -20,7 +20,7 @@ def _build_engine(url: str) -> Engine:
     is_sqlite = url.startswith("sqlite")
     kwargs: dict = {"future": True}
     if is_sqlite:
-        kwargs["connect_args"] = {"check_same_thread": False}
+        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
         if ":memory:" in url:
             kwargs["poolclass"] = StaticPool
     else:

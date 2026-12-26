@@ -76,9 +76,16 @@ def recompute_user_preferences(db: Session, user_id: str) -> UserPreference:
 
 
 def get_user_preferences_summary(db: Session, user_id: str) -> dict[str, Any]:
+    """Pure read-only summary (recompute runs on place_order so reads never take write locks)."""
     pref = db.scalar(select(UserPreference).where(UserPreference.user_id == user_id))
     if not pref:
-        pref = recompute_user_preferences(db, user_id)
+        return {
+            "order_count": 0,
+            "favorite_restaurants": [],
+            "frequent_dishes": [],
+            "typical_spice_level": None,
+            "usual_suggestion": None,
+        }
 
     usual_prompt = None
     if pref.frequent_dishes:

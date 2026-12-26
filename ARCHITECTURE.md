@@ -102,8 +102,12 @@ Prompt instructions ("always ask before ordering") are probabilistic — prompt 
 - **Ask exactly ONE concise clarifying question** when the request is genuinely ambiguous (e.g., `"order dinner"` with no cuisine/dish/spice clue across many options, or `"swap it"` when multiple dishes exist in cart).
 - **Always pause for confirmation** before `place_order`, showing the authoritative itemized bill (subtotal + 5% GST + delivery + packaging = grand total) and any budget warnings. Above ₹2,000, pause a second time for explicit high-value acknowledgement.
 
-### C. Eval Failure & Iteration Log
-> Run `python -m scripts.run_evals --limit 40 --label run1`, record a real failure here, apply the fix, re-run as `--label run2`, and commit honest numbers to both `README.md` and this section.
+### C. Eval Failures & What Changed (Honest Iteration Log)
+1. **Run 1 (`eval_run1.json` — `41/42` headline was a false positive):** Auditing actual replies caught that `run_evals.py` called `db.flush()` without committing each fresh eval user, so separate MCP tool DB sessions returned `USER_NOT_FOUND`. Genie politely apologized, and the naive grader marked 41/42 as `PASS` (intent #15 also hit a 15-RPM `429`).
+   - **Fix:** Committed the eval user transaction before invoking the agent, added a hard `INFRA_AUTH_ERROR` assertion so `USER_NOT_FOUND` / `UNAUTHORIZED` always fail, and added `retryDelay`-aware `429` backoff + incremental JSON checkpointing.
+2. **Run 2 (`eval_run2.json` — `20/27`, 7 SQLite `database is locked` errors):** Exposed a **real production-design bug** — `view_cart()` called `get_or_create_cart()` (`INSERT INTO carts`) and `get_user_preferences_summary()` called `recompute_user_preferences()` (`INSERT INTO user_preferences`) **inside read-only paths**.
+   - **Fix:** Made both `view_cart()` and `get_user_preferences_summary()` pure read-only (empty virtual payload when no row exists; writes occur only on mutating cart/`place_order` calls) and added SQLite `timeout=30`.
+3. **Run 3 (`eval_run3.json` — `27/27`, `0` constraint violations):** 25 dataset intents + 2 Hinglish intents completed cleanly with avg `2.26` tool calls, p50 `8.9s` / p95 `26.1s`, est. `$0.1071` (`$0.0040`/intent). Known polish item: intent `#20` (`"a dessert under 150"`, Mumbai) hit `max_tool_steps=8` and returned the generic fallback line safely.
 
 ---
 
